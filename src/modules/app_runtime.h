@@ -29,7 +29,7 @@ void app_set_active_tile(TILE *tile);
 bool app_is_refresh_pending(void);
 bool app_has_rendered(void);
 
-void app_render_current_screen(const char *message, bool sleeping);
+void app_render_current_screen(const char *message, bool sleeping, bool show_ip);
 void app_refresh_visible_tiles(bool visible_refresh);
 void app_refresh_current_screen(void);
 void app_restore_tiles_screen(bool visible_refresh);

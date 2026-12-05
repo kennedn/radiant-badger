@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "pico/cyw43_arch.h"
+#include "lwip/netif.h"
 #include "pico/platform.h"
 #include "pico/stdlib.h"
 #include "hardware/pwm.h"
@@ -115,6 +116,16 @@ static void wifi_connect_async(bool hinted) {
 
 bool wifi_up() {
     return wifi_initialised && cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
+}
+
+bool wifi_format_ip(char *buffer, size_t size) {
+    if (!wifi_up()) return false;
+    cyw43_arch_lwip_begin();
+    const ip4_addr_t *address = netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]);
+    bool valid = !ip4_addr_isany_val(*address);
+    if (valid) ip4addr_ntoa_r(address, buffer, size);
+    cyw43_arch_lwip_end();
+    return valid;
 }
 
 bool wifi_connection_failed() {
@@ -399,7 +410,7 @@ void deinit(const char *message) {
         while(app_is_refresh_pending()) {
             tight_loop_contents();
         }
-        if (app_has_rendered() || message) app_render_current_screen(message, true);
+        if (app_has_rendered() || message) app_render_current_screen(message, true, false);
     }
     app_set_initialised(false);
     if (wifi_initialised) cyw43_arch_deinit();
@@ -423,7 +434,7 @@ static void render_initial_screen(uint32_t initial_buttons, unsigned initial_cli
         }
     }
     // Power/status drawing is safe now that radio initialisation is complete.
-    app_render_current_screen(NULL, false);
+    app_render_current_screen(NULL, false, false);
 }
 
 
@@ -500,21 +511,25 @@ int main() {
         // Wait for button press
         int click_count = wait_for_button_press_release();
 
-        if (app_is_refresh_pending()) {
-            continue;
-        }
-        
-
         // Check BOOTSEL button
         if (click_count == -1) {
             badger.led(0);
-            DEBUG_PRINTF("BOOTSEL button pressed, refreshing data\n");
-            while(click_count == -1) {
-                click_count = get_bootsel_button() ? -1 : 0;
+            uint32_t pressed_at = to_ms_since_boot(get_absolute_time());
+            while (get_bootsel_button()) {
+                http_activity_wait_led(false);
                 sleep_ms(10);
             }
+            bool long_press = to_ms_since_boot(get_absolute_time()) - pressed_at >= 1500;
             badger.led(255);
-            app_refresh_current_screen();
+            if (long_press) {
+                app_render_current_screen(NULL, false, true);
+            } else {
+                app_refresh_current_screen();
+            }
+            continue;
+        }
+
+        if (app_is_refresh_pending()) {
             continue;
         }
 
@@ -579,8 +594,12 @@ int main() {
                 }
                 continue;
             }
-            if (badger.pressed(badger.B) && app_get_active_tile()->type == TILE_TYPE_BOILER) {
-                app_request_boiler_target_toggle(app_get_active_tile());
+            if (badger.pressed(badger.B)) {
+                if (app_get_active_tile()->type == TILE_TYPE_BOILER) {
+                    app_request_boiler_target_toggle(app_get_active_tile());
+                } else if (app_get_active_tile()->type == TILE_TYPE_RADIATOR) {
+                    app_request_tile_schedule_edit(app_get_active_tile());
+                }
                 continue;
             }
         }
@@ -593,12 +612,12 @@ int main() {
             }
             if (badger.pressed(badger.B)) {
                 tile_set_boost_value(app_get_active_tile(), tile_get_boost_value(app_get_active_tile()) + click_count);
-                app_render_current_screen(NULL, false);
+                app_render_current_screen(NULL, false, false);
                 continue;
             }
             if (badger.pressed(badger.C)) {
                 tile_set_boost_value(app_get_active_tile(), tile_get_boost_value(app_get_active_tile()) - click_count);
-                app_render_current_screen(NULL, false);
+                app_render_current_screen(NULL, false, false);
                 continue;
             }
             if (badger.pressed(badger.A)) {
@@ -616,14 +635,14 @@ int main() {
             if (badger.pressed(badger.B)) {
                 int idx = tile_get_schedule_index(app_get_active_tile()) + click_count;
                 tile_set_schedule_index(app_get_active_tile(), idx);
-                app_render_current_screen(NULL, false);
+                app_render_current_screen(NULL, false, false);
                 continue;
             }
             if (badger.pressed(badger.C)) {
                 // decrement schedule index by click_count
                 int idx = tile_get_schedule_index(app_get_active_tile()) - click_count;
                 tile_set_schedule_index(app_get_active_tile(), idx);
-                app_render_current_screen(NULL, false);
+                app_render_current_screen(NULL, false, false);
                 continue;
             }
             if (badger.pressed(badger.A)) {

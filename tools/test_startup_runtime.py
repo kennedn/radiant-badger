@@ -23,7 +23,7 @@ void draw_tile_detail(pimoroni::Badger2040W&, TILE*);
 void draw_tile_boost(pimoroni::Badger2040W&, TILE*);
 void draw_tile_schedule(pimoroni::Badger2040W&, TILE*);
 void draw_tiles(pimoroni::Badger2040W&, const char*, const char*);
-void draw_status_bar(pimoroni::Badger2040W&, const char*, bool);
+void draw_status_bar(pimoroni::Badger2040W&, const char*, bool, bool);
 ''',
  'test.cpp':r'''
 #include <cassert>
@@ -49,7 +49,7 @@ void draw_tile_detail(pimoroni::Badger2040W&,TILE*) { ++draws; }
 void draw_tile_boost(pimoroni::Badger2040W&,TILE*) { ++draws; }
 void draw_tile_schedule(pimoroni::Badger2040W&,TILE*) { ++draws; }
 void draw_tiles(pimoroni::Badger2040W&,const char*,const char*) { ++draws; }
-void draw_status_bar(pimoroni::Badger2040W&,const char*,bool) {}
+void draw_status_bar(pimoroni::Badger2040W&,const char*,bool,bool) {}
 RESTFUL_REQUEST *restful_make_request(void *tile,const char*,RESTFUL_REQUEST_DATA *action,
  RESTFUL_REQUEST_DATA *status,RESTFUL_REQUEST_DATA *battery,int value,http_callback_t cb) {
  auto *r=(RESTFUL_REQUEST*)calloc(1,sizeof(RESTFUL_REQUEST));
@@ -57,6 +57,13 @@ RESTFUL_REQUEST *restful_make_request(void *tile,const char*,RESTFUL_REQUEST_DAT
  return r;
 }
 void restful_request(RESTFUL_REQUEST *r) {
+ if (r->action_request && r->action_request->json_body && strstr(r->action_request->json_body,"schedule")) {
+  assert(strcmp(r->action_request->endpoint,"/v2/radiator/office")==0);
+  assert(strcmp(r->action_request->json_body,"{\"code\":\"schedule\",\"value\":\"office\"}")==0);
+  assert(r->status_request==((TILE*)r->tile)->schedule_status_request);
+  assert(r->battery_request==((TILE*)r->tile)->status_request);
+  free(r->action_request->method);free(r->action_request->endpoint);free(r->action_request->json_body);free(r->action_request);
+ }
  assert(connected); requested.push_back((TILE*)r->tile);submitted.push_back(r->template_value);free(r);
 }
 bool restful_request_continue(RESTFUL_REQUEST*) { return false; }
@@ -114,6 +121,21 @@ int main() {
  app_set_active_tile(&radiator);app_request_tile_boost_edit(&radiator);
  connected=true;before=submitted.size();app_service_network();assert(submitted.size()==before);
  app_set_current_screen(APP_SCREEN_DETAIL);app_service_network();assert(submitted.size()==before+1);
+ // Radiator scheduling uses its own endpoint and preserves the offline selection.
+ app_runtime_reset();
+ RESTFUL_REQUEST_DATA schedule_req={(char*)"POST",(char*)"/v2/radiator/office",(char*)"{\"code\":\"schedule\",\"value\":\"%s\"}"};
+ char *schedules[]={(char*)"default",(char*)"office"};
+ radiator.schedule_request=&schedule_req;radiator.schedule_status_request=&req;
+ radiator.schedules=schedules;radiator.schedule_count=2;
+ tile_set_string_field(&radiator.schedule_status_value,"office");
+ app_request_tile_schedule_edit(&radiator);
+ assert(app_get_current_screen()==APP_SCREEN_SCHEDULE && tile_get_schedule_index(&radiator)==1);
+ before=submitted.size();app_request_tile_schedule_submit(&radiator);
+ assert(submitted.size()==before+1 && requested.back()==&radiator);
+ connected=false;app_request_tile_schedule_submit(&radiator);
+ tile_set_schedule_index(&radiator,0);
+ connected=true;app_service_network();
+ assert(submitted.size()==before+2 && tile_get_schedule_index(&radiator)==1);
  puts("PASS: offline navigation/editing, action values/order, HTTP gating, deferred reads, reset cancellation");
 }
 '''
@@ -214,6 +236,10 @@ int main() {
 #define WIDTH 296
 #define HEIGHT 128
 bool connected=false,valid_clock=true;
+bool wifi_format_ip(char *buffer,size_t size) {
+ if (!connected) return false;
+ snprintf(buffer,size,"192.168.100.123");return true;
+}
 unsigned clock_reads=0;
 bool wifi_up() { return connected; }
 struct datetime_t { int hour=0,min=0; };
@@ -242,18 +268,24 @@ struct Badger2040W { Graphics g;Graphics *graphics=&g;void image(uint8_t*,Rect) 
 int main() {
  pimoroni::Badger2040W b;
  uint8_t icon[1];heading.icon=icon;
- draw_status_bar(b,nullptr,false);
+ draw_status_bar(b,nullptr,false,false);
  assert(b.g.texts.front()=="RADIANT BADGER" && clock_reads==0);
  assert(b.g.texts.size()==1 && b.g.first_scale==2.0f && b.g.first_x==64);
- connected=true;b.g.texts.clear();draw_status_bar(b,nullptr,false);
+ connected=true;b.g.texts.clear();draw_status_bar(b,nullptr,false,false);
  assert(b.g.texts.front()=="14:35" && clock_reads==1);
  assert(b.g.texts.size()==2 && b.g.texts[1]=="UP");
- connected=false;b.g.texts.clear();draw_status_bar(b,nullptr,false);
+ connected=false;b.g.texts.clear();draw_status_bar(b,nullptr,false,false);
  assert(b.g.texts.front()=="RADIANT BADGER" && clock_reads==1);
- b.g.texts.clear();draw_status_bar(b,"NO WIFI",false);
+ b.g.texts.clear();draw_status_bar(b,"NO WIFI",false,false);
  assert(b.g.texts.front()=="NO WIFI" && clock_reads==1);
- connected=true;valid_clock=false;b.g.texts.clear();draw_status_bar(b,nullptr,false);
+ connected=true;valid_clock=false;b.g.texts.clear();draw_status_bar(b,nullptr,false,false);
  assert(b.g.texts.front()=="--:--");
+ b.g.texts.clear();draw_status_bar(b,nullptr,false,true);
+ assert(b.g.texts.front()=="192.168.100.123" && b.g.first_scale==1.0f);
+ b.g.texts.clear();draw_status_bar(b,"ERROR",false,true);assert(b.g.texts.front()=="ERROR");
+ connected=false;b.g.texts.clear();draw_status_bar(b,nullptr,false,true);assert(b.g.texts.front()=="NO IP");
+ connected=true;valid_clock=true;
+ b.g.texts.clear();draw_status_bar(b,nullptr,false,false);assert(b.g.texts.front()=="14:35");
 }
 '''
  (p/'status.cpp').write_text(status_test)
@@ -297,11 +329,11 @@ void cyw43_wifi_pm(int*,int) { assert(cyw43_state==2); }
 void wifi_connect_async(bool) { assert(cyw43_state==2);join_submitted=true; }
 // Reading VBUS before arch init is the startup regression we must catch.
 bool power_is_charging() { assert(cyw43_state>=1);return true; }
-void app_render_current_screen(const char*,bool) { power_is_charging();assert(join_submitted);if(!renders) first_render_column=column;++renders; }
+void app_render_current_screen(const char*,bool,bool) { power_is_charging();assert(join_submitted);if(!renders) first_render_column=column;++renders; }
 bool ntp_helper_restore_time() { return true; }
 void wifi_wait() { assert(join_submitted); }
 void ntp_helper_sync_time() { ++ntp_syncs; }
-void app_refresh_visible_tiles(bool) { app_render_current_screen(nullptr,false); }
+void app_refresh_visible_tiles(bool) { app_render_current_screen(nullptr,false,false); }
 bool app_is_refresh_pending() { return false; }
 void app_refresh_when_connected() {}
 void tight_loop_contents() {}

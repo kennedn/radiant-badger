@@ -38,7 +38,7 @@ static unsigned pending_action_count = 0;
 static bool defer_action(void (*submit)(TILE *), TILE *tile, int value = 0) {
     if (!tile) return false;
     if (pending_action_count == count_of(pending_actions)) {
-        app_render_current_screen("QUEUE FULL", false);
+        app_render_current_screen("QUEUE FULL", false, false);
         return false;
     }
     if (submit == app_request_boiler_target_toggle) {
@@ -64,7 +64,7 @@ void app_service_network(void) {
         if ((deferred_refresh || pending_action_count) && wifi_connection_failed()) {
             deferred_refresh = false;
             pending_action_count = 0;
-            app_render_current_screen("NO WIFI", false);
+            app_render_current_screen("NO WIFI", false, false);
         }
         return;
     }
@@ -110,7 +110,7 @@ TILE *app_get_active_tile(void) { return active_tile; }
 void app_set_active_tile(TILE *tile) { active_tile = tile; }
 bool app_is_refresh_pending(void) { return visible_refresh_pending > 0; }
 
-void app_render_current_screen(const char *message, bool sleeping) {
+void app_render_current_screen(const char *message, bool sleeping, bool show_ip) {
     badger.graphics->set_pen(15);
     badger.graphics->clear();
 
@@ -124,7 +124,7 @@ void app_render_current_screen(const char *message, bool sleeping) {
         draw_tiles(badger, NULL, NULL);
     }
 
-    draw_status_bar(badger, message, sleeping);
+    draw_status_bar(badger, message, sleeping, show_ip);
     badger.update();
     badger.uc8151->busy_wait();
     rendered = true;
@@ -156,7 +156,7 @@ static void refresh_tile_status(TILE *tile) {
 void app_refresh_visible_tiles(bool visible_refresh) {
     if (!wifi_up()) {
         deferred_refresh = true;
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
         return;
     }
     deferred_refresh = false;
@@ -180,14 +180,14 @@ void app_refresh_visible_tiles(bool visible_refresh) {
     // Action-only columns have no status refresh callbacks, so render them immediately.
     if (visible_refresh_pending == 0 && current_screen == APP_SCREEN_TILES) {
         visible_refresh_active = false;
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
     }
 }
 
 void app_refresh_current_screen(void) {
     if (!wifi_up()) {
         deferred_refresh = true;
-        app_render_current_screen("CONNECTING", false);
+        app_render_current_screen("CONNECTING", false, false);
         return;
     }
     deferred_refresh = false;
@@ -210,7 +210,7 @@ void app_restore_tiles_screen(bool visible_refresh) {
 void app_request_boiler_target_toggle(TILE *tile) {
     if (!wifi_up()) {
         bool queued = defer_action(app_request_boiler_target_toggle, tile, tile ? tile->target_temp : 0);
-        if (queued) app_render_current_screen("CONNECTING", false);
+        if (queued) app_render_current_screen("CONNECTING", false, false);
         return;
     }
     if (!tile_array || !tile || tile->type != TILE_TYPE_BOILER || !tile->target_request) {
@@ -235,18 +235,18 @@ void app_request_tile_boost_edit(TILE *tile) {
 
     tile_set_boost_value(tile, 0);
     current_screen = APP_SCREEN_BOOST;
-    app_render_current_screen(NULL, false);
+    app_render_current_screen(NULL, false, false);
 }
 
 void app_request_tile_schedule_edit(TILE *tile) {
-    if (!tile || tile->type != TILE_TYPE_BOILER || !tile->schedule_request) {
+    if (!tile || (tile->type != TILE_TYPE_BOILER && tile->type != TILE_TYPE_RADIATOR) || !tile->schedule_request) {
         return;
     }
 
     int schedule_index = tile_get_schedule_index_from_value(tile, tile->schedule_status_value);
     tile_set_schedule_index(tile, schedule_index);
     current_screen = APP_SCREEN_SCHEDULE;
-    app_render_current_screen(NULL, false);
+    app_render_current_screen(NULL, false, false);
 }
 
 void app_request_tile_boost_submit(TILE *tile) {
@@ -254,7 +254,7 @@ void app_request_tile_boost_submit(TILE *tile) {
         bool queued = defer_action(app_request_tile_boost_submit, tile, tile ? tile_get_boost_value(tile) : 0);
         if (queued) {
             current_screen = APP_SCREEN_DETAIL;
-            app_render_current_screen("CONNECTING", false);
+            app_render_current_screen("CONNECTING", false, false);
         }
         return;
     }
@@ -278,11 +278,11 @@ void app_request_tile_schedule_submit(TILE *tile) {
         bool queued = defer_action(app_request_tile_schedule_submit, tile, tile ? tile_get_schedule_index(tile) : 0);
         if (queued) {
             current_screen = APP_SCREEN_DETAIL;
-            app_render_current_screen("CONNECTING", false);
+            app_render_current_screen("CONNECTING", false, false);
         }
         return;
     }
-    if (!tile_array || !tile || tile->type != TILE_TYPE_BOILER || !tile->schedule_request) {
+    if (!tile_array || !tile || (tile->type != TILE_TYPE_BOILER && tile->type != TILE_TYPE_RADIATOR) || !tile->schedule_request) {
         return;
     }
 
@@ -325,7 +325,7 @@ void app_request_tile_schedule_submit(TILE *tile) {
 void app_refresh_tile_detail(TILE *tile) {
     if (!wifi_up()) {
         deferred_refresh = true;
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
         return;
     }
     deferred_refresh = false;
@@ -372,7 +372,7 @@ void app_refresh_tile_detail(TILE *tile) {
 void app_request_restful_action(TILE *tile) {
     if (!tile_array || !tile) return;
     if (!wifi_up()) {
-        if (defer_action(app_request_restful_action, tile)) app_render_current_screen("CONNECTING", false);
+        if (defer_action(app_request_restful_action, tile)) app_render_current_screen("CONNECTING", false, false);
         return;
     }
     restful_request(restful_make_request(tile, tile_array->base_url,
@@ -431,15 +431,15 @@ static void finalize_restful_request(RESTFUL_REQUEST *request) {
 
     if (visible_refresh_pending == 0 && visible_refresh_active && current_screen == APP_SCREEN_TILES) {
         visible_refresh_active = false;
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
     } else if (current_screen == APP_SCREEN_DETAIL && active_tile == tile) {
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
     } else if (current_screen == APP_SCREEN_BOOST && active_tile == tile) {
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
     } else if (current_screen == APP_SCREEN_SCHEDULE && active_tile == tile) {
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
     } else if (tile->type == TILE_TYPE_RESTFUL && current_screen == APP_SCREEN_TILES && active_tile == tile) {
-        app_render_current_screen(NULL, false);
+        app_render_current_screen(NULL, false, false);
     }
 
     restful_free_request(request);
