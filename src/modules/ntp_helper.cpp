@@ -1,7 +1,5 @@
 #include "modules/ntp_helper.h"
 
-#include <time.h>
-
 extern "C" {
 #include "modules/ntp.h"
 #include "badger.h"
@@ -52,11 +50,20 @@ static void ntp_callback(datetime_t *datetime, void *arg) {
     DEBUG_PRINTF("Got datetime from NTP: %s\n", dt_string);
     badger.pcf85063a->set_datetime(datetime);
     rtc_set_datetime(datetime);
-    DEBUG_PRINTF("Setting daily NTP time alarm\n");
+    DEBUG_PRINTF("Time synchronised to RTC\n");
     ntp_time_set = true;
 }
 
 } // namespace
+
+bool ntp_helper_restore_time(void) {
+    return ntp_rtc_set_datetime();
+}
+
+void ntp_helper_sync_time_async(void) {
+    ntp_time_set = false;
+    ntp_get_time(ntp_callback, NULL);
+}
 
 void ntp_helper_rearm_rtc_timer(void) {
     // Set RTC interrupt to wake up after 15 minutes.
@@ -65,21 +72,9 @@ void ntp_helper_rearm_rtc_timer(void) {
     badger.pcf85063a->clear_timer_flag();
 }
 
-void ntp_helper_retrieve_time(bool from_ntp) {
-    ntp_time_set = false;
-
-    if (from_ntp) {
-        DEBUG_PRINTF("Retrieving time from NTP\n");
-        ntp_get_time(ntp_callback, NULL);
-        while (!ntp_time_set) {
-            tight_loop_contents();
-        }
-        return;
-    }
-
-    DEBUG_PRINTF("Retrieving time from RTC\n");
-    if (!ntp_rtc_set_datetime()) {
-        DEBUG_PRINTF("Failed to get time from RTC, triggering NTP retrieval\n");
-        ntp_helper_retrieve_time(true);
+void ntp_helper_sync_time(void) {
+    ntp_helper_sync_time_async();
+    while (!ntp_time_set) {
+        tight_loop_contents();
     }
 }

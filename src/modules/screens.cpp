@@ -51,8 +51,12 @@ static bool format_boost_value(const char *boost_value, char *buffer, size_t buf
     return true;
 }
 
-void draw_status_bar(pimoroni::Badger2040W &badger, const char *title, bool sleeping) {
-    datetime_t datetime;
+void draw_status_bar(pimoroni::Badger2040W &badger, const char *title, bool sleeping, bool show_ip) {
+    datetime_t datetime = {};
+    const bool connected = wifi_up();
+    show_ip = show_ip && !title;
+    const bool show_brand = !connected && !title && !show_ip;
+    const float text_scale = 2.0f;
     float voltage;
     char powerPercent = 0;
     char percentStr[5] = {0};
@@ -73,31 +77,36 @@ void draw_status_bar(pimoroni::Badger2040W &badger, const char *title, bool slee
         sprintf(percentStr, "%d%%", powerPercent);
     }
 
+    if (!connected) wifi_image = (uint8_t *)image_icon_wifi_off;
     if (sleeping) {
         wifi_image = (uint8_t *)image_status_sleeping;
     }
     
     if (title) {
         snprintf(clock_str, sizeof(clock_str), "%s", title);
-    } else {
-        if(!wifi_up()) {
-            wifi_image = (uint8_t *)image_icon_wifi_off;
+    } else if (show_ip) {
+        if (!wifi_format_ip(clock_str, sizeof(clock_str))) {
+            snprintf(clock_str, sizeof(clock_str), "NO IP");
         }
-        rtc_get_datetime(&datetime);
-        snprintf(clock_str, sizeof(clock_str), "%02d:%02d\n", datetime.hour, datetime.min);
+    } else if (!connected) {
+        snprintf(clock_str, sizeof(clock_str), "RADIANT BADGER");
+    } else if (rtc_get_datetime(&datetime)) {
+        snprintf(clock_str, sizeof(clock_str), "%02d:%02d", datetime.hour, datetime.min);
+    } else {
+        snprintf(clock_str, sizeof(clock_str), "--:--");
     }
-    clock_x_offset = badger.graphics->measure_text(clock_str, 2.0f) / 2;
+    clock_x_offset = badger.graphics->measure_text(clock_str, text_scale) / 2;
 
     badger.graphics->set_pen(0);
     badger.graphics->rectangle(Rect(0, 0, WIDTH, 20));
 
     badger.graphics->set_pen(15);
-    badger.graphics->text(clock_str, Point(WIDTH / 2 - clock_x_offset, 3), WIDTH, 2.0f);
+    badger.graphics->text(clock_str, Point(WIDTH / 2 - clock_x_offset, 3), WIDTH, text_scale);
 
-    if (heading_icon) {
+    if (heading_icon && !show_brand) {
         badger.graphics->text(tiles_get_heading()->heading, Point(image_status_size + x_pad * 2, 3), WIDTH, 2.0f);
         badger.image(heading_icon, Rect(x_pad, 2, image_status_size, image_status_size));
-    } else if (!title) {
+    } else if (!title && !show_brand) {
         badger.graphics->text("radiantBadger", Point(x_pad, 6), WIDTH, 1.0f);
     }
     badger.image(battery_image, Rect(WIDTH - status_x_offset - (image_status_size + x_pad), 2, image_status_size, image_status_size));
@@ -269,29 +278,29 @@ void draw_tile_detail(pimoroni::Badger2040W &badger, TILE *tile) {
     }
     badger.graphics->text(line, Point(tile_pad_x * 2, tile_pad_y + text_offset), label_width, scale);
 
-    // Row 2 Column 2: Battery label and value
+    // Row 2 Column 3: Battery label and value
     if (tile->type == TILE_TYPE_RADIATOR) {
         snprintf(line, sizeof(line), "BATTERY");
-        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
         if (tile->battery_value && tile->battery_value[0]) {
             snprintf(line, sizeof(line), "%s%%", tile->battery_value);
         } else {
             snprintf(line, sizeof(line), "--");
         }
-        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset - 18), label_width, scale);
     }
 
-    // Row 2 Column 3: Boost label and value
+    // Row 2 Column 2: Boost label and value
     badger.graphics->set_font("bitmap8");
     if (tile->type == TILE_TYPE_RADIATOR) {
         snprintf(line, sizeof(line), "BOOST");
-        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
         if (format_boost_value(tile->boost_status_value, line, sizeof(line))) {
             // formatted above
         } else {
             snprintf(line, sizeof(line), "Off");
         }
-        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset - 18), label_width, scale);
     } else {
         snprintf(line, sizeof(line), "SCHEDULE");
         badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
@@ -304,7 +313,7 @@ void draw_tile_detail(pimoroni::Badger2040W &badger, TILE *tile) {
     }
     badger.graphics->set_font("bitmap8");
 
-    const char* radiator_labels[] = { "BOOST", "", "" };
+    const char* radiator_labels[] = { "BOOST", tile->schedule_request ? "SCHEDULE" : "", "" };
     const char* boiler_labels[] = { "SCHEDULE", "TOGGLE", "" };
     const char **labels = (tile->type == TILE_TYPE_RADIATOR) ? radiator_labels : boiler_labels;
     for (int i = 0; i < 3; ++i) {
@@ -333,13 +342,6 @@ void draw_tile_detail(pimoroni::Badger2040W &badger, TILE *tile) {
     badger.graphics->rectangle(Rect(refresh_rect.x - 1, refresh_rect.y - 1, refresh_rect.w + 12, refresh_rect.h + 2));
     badger.image(refresh_indicator, refresh_rect);
 
-    // const char* labels_vert[] = {"BACK", "REFRESH"};
-    // for (int i = 0; i < 2; ++i) {
-    //     auto t = labels_vert[i];
-    //     int32_t text_size = badger.graphics->measure_text(t, 1.5f);
-    //     int32_t text_x_offset = (tile_pad_x - text_size) / 2;
-    //     badger.graphics->text(t, Point((tile_pad_x * 3) - 16, tile_pad_y + text_x_offset + (HEIGHT / 2 * i)), label_width, 1.5f, 270);
-    // }
     badger.graphics->set_font("bitmap8");
 }
 
@@ -404,25 +406,25 @@ void draw_tile_boost(pimoroni::Badger2040W &badger, TILE *tile) {
     }
     badger.graphics->text(line, Point(tile_pad_x * 2, tile_pad_y + text_offset), label_width, scale);
 
-    // Row 2 Column 2: Battery label and value
+    // Row 2 Column 3: Battery label and value
     if (tile->type == TILE_TYPE_RADIATOR) {
         snprintf(line, sizeof(line), "BATTERY");
-        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
         if (tile->battery_value && tile->battery_value[0]) {
             snprintf(line, sizeof(line), "%s%%", tile->battery_value);
         } else {
             snprintf(line, sizeof(line), "--");
         }
-        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset - 18), label_width, scale);
     }
 
-    // Row 2 Column 3: Boost label and value
+    // Row 2 Column 2: Boost label and value
     badger.graphics->set_font("bitmap8");
     if (tile->type == TILE_TYPE_RADIATOR) {
         snprintf(line, sizeof(line), "BOOST");
-        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
         snprintf(line, sizeof(line), "%d", boost_value);
-        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset - 18), label_width, scale);
     }
     badger.graphics->set_font("bitmap8");
 
@@ -507,28 +509,29 @@ void draw_tile_schedule(pimoroni::Badger2040W &badger, TILE *tile) {
     }
     badger.graphics->text(line, Point(tile_pad_x * 2, tile_pad_y + text_offset), label_width, scale);
 
-    // Row 2 Column 2: Battery label and value
+    // Row 2 Column 3: Battery label and value
     if (tile->type == TILE_TYPE_RADIATOR) {
         snprintf(line, sizeof(line), "BATTERY");
-        badger.graphics->text(line, Point(tile_pad_x, HEIGHT - text_offset * 2 - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
         if (tile->battery_value && tile->battery_value[0]) {
             snprintf(line, sizeof(line), "%s%%", tile->battery_value);
         } else {
             snprintf(line, sizeof(line), "--");
         }
-        badger.graphics->text(line, Point(tile_pad_x, HEIGHT - text_offset - 18), label_width, scale);
+        badger.graphics->text(line, Point(tile_pad_x * 2, HEIGHT - text_offset - 18), label_width, scale);
     }
 
-    // Row 2 Column 3: Schedule label and value
+    // Row 2 Column 2: Schedule replaces boost in the picker.
+    int schedule_x = tile_pad_x + tile_offset / 2;
     badger.graphics->set_font("bitmap8");
     snprintf(line, sizeof(line), "SCHEDULE");
-    badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset * 2 - 18), label_width, scale);
+    badger.graphics->text(line, Point(schedule_x, HEIGHT - text_offset * 2 - 18), label_width, scale);
     if (tile->schedules && tile->schedule_count > 0 && schedule_index >= 0 && schedule_index < tile->schedule_count) {
         snprintf(line, sizeof(line), "%s", tile->schedules[schedule_index]);
     } else {
         snprintf(line, sizeof(line), "--");
     }
-    badger.graphics->text(line, Point(tile_pad_x + tile_offset / 2, HEIGHT - text_offset - 18), label_width, scale);
+    badger.graphics->text(line, Point(schedule_x, HEIGHT - text_offset - 18), label_width, scale);
     badger.graphics->set_font("bitmap8");
 
     const char* boost_labels[] = { "OK ", "+", "  -" };

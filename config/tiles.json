@@ -22,7 +22,9 @@
                 "json_body": "{\"hosts\":\"office,bedroom,kitchen,livingroom\",\"code\":\"schedule\",\"value\":\"%s\"}",
                 "schedules": [
                     "default",
-                    "study"
+                    "kitchen",
+                    "livingroom",
+                    "office"
                 ]
             },
             "schedule_status_request": {
@@ -49,6 +51,22 @@
                 "method": "POST",
                 "endpoint": "/v2/radiator/office",
                 "json_body": "{\"code\": \"boost\", \"value\":\"%d\"}"
+            },
+            "schedule_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/office",
+                "json_body": "{\"code\":\"schedule\",\"value\":\"%s\"}",
+                "schedules": [
+                    "default",
+                    "kitchen",
+                    "livingroom",
+                    "office"
+                ]
+            },
+            "schedule_status_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/office",
+                "json_body": "{\"code\": \"status\"}"
             }
         },
         "tile_c": {
@@ -69,6 +87,22 @@
                 "method": "POST",
                 "endpoint": "/v2/radiator/bedroom",
                 "json_body": "{\"code\": \"boost\", \"value\":\"%d\"}"
+            },
+            "schedule_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/bedroom",
+                "json_body": "{\"code\":\"schedule\",\"value\":\"%s\"}",
+                "schedules": [
+                    "default",
+                    "kitchen",
+                    "livingroom",
+                    "office"
+                ]
+            },
+            "schedule_status_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/bedroom",
+                "json_body": "{\"code\": \"status\"}"
             }
         }
     },
@@ -95,7 +129,9 @@
                 "json_body": "{\"hosts\":\"office,bedroom,kitchen,livingroom\",\"code\":\"schedule\",\"value\":\"%s\"}",
                 "schedules": [
                     "default",
-                    "study"
+                    "kitchen",
+                    "livingroom",
+                    "office"
                 ]
             },
             "schedule_status_request": {
@@ -122,6 +158,22 @@
                 "method": "POST",
                 "endpoint": "/v2/radiator/livingroom",
                 "json_body": "{\"code\": \"boost\", \"value\":\"%d\"}"
+            },
+            "schedule_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/livingroom",
+                "json_body": "{\"code\":\"schedule\",\"value\":\"%s\"}",
+                "schedules": [
+                    "default",
+                    "kitchen",
+                    "livingroom",
+                    "office"
+                ]
+            },
+            "schedule_status_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/livingroom",
+                "json_body": "{\"code\": \"status\"}"
             }
         },
         "tile_c": {
@@ -142,6 +194,22 @@
                 "method": "POST",
                 "endpoint": "/v2/radiator/kitchen",
                 "json_body": "{\"code\": \"boost\", \"value\":\"%d\"}"
+            },
+            "schedule_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/kitchen",
+                "json_body": "{\"code\":\"schedule\",\"value\":\"%s\"}",
+                "schedules": [
+                    "default",
+                    "kitchen",
+                    "livingroom",
+                    "office"
+                ]
+            },
+            "schedule_status_request": {
+                "method": "POST",
+                "endpoint": "/v2/radiator/kitchen",
+                "json_body": "{\"code\": \"status\"}"
             }
         }
     },

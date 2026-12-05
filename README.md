@@ -111,6 +111,8 @@ The file contains an array of columns. Each column contains up to 3 tiles (`tile
 | battery_request | object | Optional HTTP request to fetch battery status |
 | boost_request | object | Optional HTTP request to set boost |
 
+Radiator detail button B opens the schedule selector; button A keeps the boost control. Configure `schedule_request` and `schedule_status_request` with the radiator’s `status_request` endpoint, omitting `hosts`. The schedule body is `{"code":"schedule","value":"%s"}`, with available names in `schedule_request.schedules`.
+
 ### RESTFUL tile
 
 | Key | Type | Description |
@@ -221,3 +223,11 @@ cmake -B build \
 
 cmake --build build -j $(nproc)
 ```
+## Experimental fast startup
+
+The `experiment/fast-startup` branch starts Wi-Fi asynchronously on boot and defers
+the wake refresh until connection, keeping input available. Static device addressing (DHCP off), channel/BSSID
+hints, DNS-free builds and measurement instructions are in
+[the startup experiment notes](docs/fast-startup.md).
+
+Hold BOOTSEL for at least one second and release to show the device’s IP address in the status bar for that render. The next normal render restores the clock. A short press refreshes as usual; `NO IP` means the device is not connected.

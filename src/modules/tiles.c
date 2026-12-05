@@ -19,6 +19,7 @@ static const char tiles_data[] = {
     TILES_DATA};
 
 static const char *boiler_status_keys[] = {"current", "target", "boost"};
+static const char *radiator_status_keys[] = {"current", "target", "boost", "schedule"};
 static const char *battery_keys[] = {"value"};
 static const char *schedule_keys[] = {"schedule"};
 
@@ -301,6 +302,9 @@ void tiles_make_tiles() {
                 if (type == TILE_TYPE_RESTFUL) {
                     status_request->keys = NULL;
                     status_request->keys_count = 0;
+                } else if (type == TILE_TYPE_RADIATOR) {
+                    status_request->keys = (char **)radiator_status_keys;
+                    status_request->keys_count = count_of(radiator_status_keys);
                 } else {
                     status_request->keys = (char **)boiler_status_keys;
                     status_request->keys_count = count_of(boiler_status_keys);

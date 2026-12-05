@@ -77,6 +77,7 @@ static int64_t ntp_failed_handler(alarm_id_t id, void *user_data) {
     return 0;
 }
 
+#if LWIP_DNS
 // Call back with a DNS result
 static void ntp_dns_found(const char *hostname, const ip_addr_t *ipaddr, void *arg) {
     NTP_T *state = (NTP_T *)arg;
@@ -89,6 +90,8 @@ static void ntp_dns_found(const char *hostname, const ip_addr_t *ipaddr, void *a
         ntp_result(state, -1, NULL);
     }
 }
+
+#endif
 
 // NTP data received
 static void ntp_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port) {
@@ -146,6 +149,12 @@ void ntp_get_time(ntp_callback_t callback, void *arg) {
     // Set alarm in case udp request is lost
     state->ntp_failure_alarm = add_alarm_in_ms(NTP_FAILURE_TIME, ntp_failed_handler, state, true);
 
+    // Numeric NTP endpoints bypass DNS even when DNS is enabled.
+    if (ipaddr_aton(NTP_SERVER, &state->ntp_server_address)) {
+        ntp_request(state);
+        return;
+    }
+#if LWIP_DNS
     cyw43_arch_lwip_begin();
     int err = dns_gethostbyname(NTP_SERVER, &state->ntp_server_address, ntp_dns_found, state);
     cyw43_arch_lwip_end();
@@ -156,4 +165,7 @@ void ntp_get_time(ntp_callback_t callback, void *arg) {
         DEBUG_PRINTF("dns request failed\n");
         ntp_result(state, -1, NULL);
     }
+#else
+    ntp_result(state, -1, NULL);
+#endif
 }
