@@ -6,40 +6,101 @@
 
 extern "C" {
 #include "modules/http.h"
-#include "modules/power.h"
 #include "modules/restful.h"
 #include "modules/tile_state.h"
 #include "modules/tiles.h"
 }
 
 #include "badger.h"
-#include "modules/images.h"
 #include "modules/screens.h"
 #include "libraries/badger2040w/badger2040w.hpp"
 
 extern pimoroni::Badger2040W badger;
-void wifi_wait(void);
-bool wifi_up(void);
-void deinit(const char *message);
 
 static volatile bool visible_refresh_active = false;
 static volatile uint8_t visible_refresh_pending = 0;
 static volatile uint16_t visible_refresh_generation = 0;
+static bool rendered = false;
 static volatile bool initialised = false;
 static APP_SCREEN current_screen = APP_SCREEN_TILES;
 static TILE *active_tile = NULL;
+
+// Reads follow the latest screen; explicit actions retain their submission values.
+static bool deferred_refresh = false;
+struct PendingAction {
+    void (*submit)(TILE *);
+    TILE *tile;
+    int value;
+};
+static PendingAction pending_actions[8];
+static unsigned pending_action_count = 0;
+
+static bool defer_action(void (*submit)(TILE *), TILE *tile, int value = 0) {
+    if (!tile) return false;
+    if (pending_action_count == count_of(pending_actions)) {
+        app_render_current_screen("QUEUE FULL", false);
+        return false;
+    }
+    if (submit == app_request_boiler_target_toggle) {
+        for (unsigned i = pending_action_count; i > 0; --i) {
+            const PendingAction &previous = pending_actions[i - 1];
+            if (previous.submit == submit && previous.tile == tile) {
+                value = previous.value == 50 ? 350 : 50;
+                break;
+            }
+        }
+    }
+    pending_actions[pending_action_count++] = {submit, tile, value};
+    return true;
+}
+
+void app_refresh_when_connected(void) {
+    deferred_refresh = true;
+}
+
+void app_service_network(void) {
+    if (!initialised) return;
+    if (!wifi_up()) {
+        if ((deferred_refresh || pending_action_count) && wifi_connection_failed()) {
+            deferred_refresh = false;
+            pending_action_count = 0;
+            app_render_current_screen("NO WIFI", false);
+        }
+        return;
+    }
+    if (http_active_request_count() || app_is_refresh_pending()) return;
+    if (pending_action_count) {
+        PendingAction action = pending_actions[0];
+        --pending_action_count;
+        memmove(pending_actions, pending_actions + 1, pending_action_count * sizeof(PendingAction));
+        if (action.submit == app_request_tile_boost_submit) tile_set_boost_value(action.tile, action.value);
+        if (action.submit == app_request_tile_schedule_submit) tile_set_schedule_index(action.tile, action.value);
+        if (action.submit == app_request_boiler_target_toggle) action.tile->target_temp = action.value;
+        action.submit(action.tile);
+        return;
+    }
+    if (deferred_refresh && (current_screen == APP_SCREEN_TILES || current_screen == APP_SCREEN_DETAIL)) {
+        deferred_refresh = false;
+        app_refresh_current_screen();
+    }
+}
 
 static void refresh_tile_status(TILE *tile);
 static void clear_stage_fields(RESTFUL_REQUEST *request);
 static void finalize_restful_request(RESTFUL_REQUEST *request);
 
 void app_runtime_reset(void) {
+    deferred_refresh = false;
+    pending_action_count = 0;
+    rendered = false;
     current_screen = APP_SCREEN_TILES;
     active_tile = NULL;
     visible_refresh_active = false;
     visible_refresh_pending = 0;
     visible_refresh_generation = 0;
 }
+
+bool app_has_rendered(void) { return rendered; }
 
 bool app_is_initialised(void) { return initialised; }
 void app_set_initialised(bool value) { initialised = value; }
@@ -66,7 +127,9 @@ void app_render_current_screen(const char *message, bool sleeping) {
     draw_status_bar(badger, message, sleeping);
     badger.update();
     badger.uc8151->busy_wait();
+    rendered = true;
 }
+
 
 static void refresh_tile_status(TILE *tile) {
     if (!tile || !tile->status_request || !tile_array) {
@@ -91,6 +154,12 @@ static void refresh_tile_status(TILE *tile) {
 }
 
 void app_refresh_visible_tiles(bool visible_refresh) {
+    if (!wifi_up()) {
+        deferred_refresh = true;
+        app_render_current_screen(NULL, false);
+        return;
+    }
+    deferred_refresh = false;
     visible_refresh_active = visible_refresh;
     visible_refresh_pending = 0;
     visible_refresh_generation++;
@@ -117,8 +186,11 @@ void app_refresh_visible_tiles(bool visible_refresh) {
 
 void app_refresh_current_screen(void) {
     if (!wifi_up()) {
-        wifi_wait();
+        deferred_refresh = true;
+        app_render_current_screen("CONNECTING", false);
+        return;
     }
+    deferred_refresh = false;
     if (current_screen == APP_SCREEN_TILES) {
         app_refresh_visible_tiles(true);
     } else if (current_screen == APP_SCREEN_DETAIL && active_tile) {
@@ -132,13 +204,15 @@ void app_restore_tiles_screen(bool visible_refresh) {
     badger.graphics->set_pen(15);
     badger.graphics->clear();
 
-    if (!wifi_up()) {
-        wifi_wait();
-    }
     app_refresh_visible_tiles(visible_refresh);
 }
 
 void app_request_boiler_target_toggle(TILE *tile) {
+    if (!wifi_up()) {
+        bool queued = defer_action(app_request_boiler_target_toggle, tile, tile ? tile->target_temp : 0);
+        if (queued) app_render_current_screen("CONNECTING", false);
+        return;
+    }
     if (!tile_array || !tile || tile->type != TILE_TYPE_BOILER || !tile->target_request) {
         return;
     }
@@ -176,6 +250,14 @@ void app_request_tile_schedule_edit(TILE *tile) {
 }
 
 void app_request_tile_boost_submit(TILE *tile) {
+    if (!wifi_up()) {
+        bool queued = defer_action(app_request_tile_boost_submit, tile, tile ? tile_get_boost_value(tile) : 0);
+        if (queued) {
+            current_screen = APP_SCREEN_DETAIL;
+            app_render_current_screen("CONNECTING", false);
+        }
+        return;
+    }
     if (!tile_array || !tile || tile->type != TILE_TYPE_RADIATOR || !tile->boost_request) {
         return;
     }
@@ -192,6 +274,14 @@ void app_request_tile_boost_submit(TILE *tile) {
 }
 
 void app_request_tile_schedule_submit(TILE *tile) {
+    if (!wifi_up()) {
+        bool queued = defer_action(app_request_tile_schedule_submit, tile, tile ? tile_get_schedule_index(tile) : 0);
+        if (queued) {
+            current_screen = APP_SCREEN_DETAIL;
+            app_render_current_screen("CONNECTING", false);
+        }
+        return;
+    }
     if (!tile_array || !tile || tile->type != TILE_TYPE_BOILER || !tile->schedule_request) {
         return;
     }
@@ -233,6 +323,12 @@ void app_request_tile_schedule_submit(TILE *tile) {
 }
 
 void app_refresh_tile_detail(TILE *tile) {
+    if (!wifi_up()) {
+        deferred_refresh = true;
+        app_render_current_screen(NULL, false);
+        return;
+    }
+    deferred_refresh = false;
     if (!tile_array || !tile) {
         return;
     }
@@ -271,6 +367,16 @@ void app_refresh_tile_detail(TILE *tile) {
             -1,
             app_restful_callback));
     }
+}
+
+void app_request_restful_action(TILE *tile) {
+    if (!tile_array || !tile) return;
+    if (!wifi_up()) {
+        if (defer_action(app_request_restful_action, tile)) app_render_current_screen("CONNECTING", false);
+        return;
+    }
+    restful_request(restful_make_request(tile, tile_array->base_url,
+        tile->action_request, tile->status_request, NULL, -1, app_restful_callback));
 }
 
 static void clear_stage_fields(RESTFUL_REQUEST *request) {
@@ -399,13 +505,3 @@ void app_restful_callback(char *key, char *value, int status_code, void *arg) {
         finalize_restful_request(request);
     }
 }
-
-bool app_handle_tiles_screen(int click_count, int bootsel_refresh) {
-    (void)click_count;
-    (void)bootsel_refresh;
-    return false;
-}
-
-bool app_handle_detail_screen(int click_count) { (void)click_count; return false; }
-bool app_handle_boost_screen(int click_count) { (void)click_count; return false; }
-bool app_handle_schedule_screen(int click_count) { (void)click_count; return false; }

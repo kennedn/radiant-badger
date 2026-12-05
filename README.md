@@ -221,3 +221,9 @@ cmake -B build \
 
 cmake --build build -j $(nproc)
 ```
+## Experimental fast startup
+
+The `experiment/fast-startup` branch starts Wi-Fi asynchronously on boot and defers
+the wake refresh until connection, keeping input available. Static device addressing (DHCP off), channel/BSSID
+hints, DNS-free builds and measurement instructions are in
+[the startup experiment notes](docs/fast-startup.md).

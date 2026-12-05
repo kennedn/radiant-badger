@@ -1,7 +1,7 @@
 #include "http.h"
 
 #include <string.h>
-#include <time.h>
+#include <stdlib.h>
 
 #include "badger.h"
 #include "lwip/dns.h"
@@ -13,32 +13,7 @@
 #define TCP_PORT 80
 #define BUF_SIZE 8192
 
-#define TEST_ITERATIONS 10
 #define POLL_TIME_S 5
-
-#if 0
-static void dump_bytes(const uint8_t *bptr, uint32_t len) {
-    unsigned int i = 0;
-
-   DEBUG_PRINTF("dump_bytes %d", len);
-    for (i = 0; i < len;) {
-        if ((i & 0x0f) == 0) {
-           DEBUG_PRINTF("\n");
-        } else if ((i & 0x07) == 0) {
-           DEBUG_PRINTF(" ");
-        }
-       DEBUG_PRINTF("%02x ", bptr[i++]);
-    }
-   DEBUG_PRINTF("\n");
-    for (i = 0; i < len;) {
-       DEBUG_PRINTF("%c", bptr[i++]);
-    }
-   DEBUG_PRINTF("\n");
-}
-#define DUMP_BYTES dump_bytes
-#else
-#define DUMP_BYTES(A, B)
-#endif
 
 typedef struct TCP_CLIENT_T_ {
     struct tcp_pcb *tcp_pcb;
@@ -261,9 +236,6 @@ err_t tcp_client_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err
     TCP_CLIENT_T *state = (TCP_CLIENT_T *)arg;
     if (p->tot_len > 0) {
         DEBUG_PRINTF("recv %d err %d\n", p->tot_len, err);
-        for (struct pbuf *q = p; q != NULL; q = q->next) {
-            DUMP_BYTES(q->payload, q->len);
-        }
         // Receive the buffer
         const uint16_t buffer_left = BUF_SIZE - state->buffer_len;
         state->buffer_len += pbuf_copy_partial(p, state->buffer + state->buffer_len,
@@ -303,6 +275,7 @@ static bool tcp_client_open(void *arg) {
     return err == ERR_OK;
 }
 
+#if LWIP_DNS
 // Call back with a DNS result
 static void tcp_dns_found(const char *hostname, const ip_addr_t *ipaddr, void *arg) {
     TCP_CLIENT_T *state = (TCP_CLIENT_T *)arg;
@@ -318,6 +291,8 @@ static void tcp_dns_found(const char *hostname, const ip_addr_t *ipaddr, void *a
         tcp_result(state, -1);
     }
 }
+
+#endif
 
 // Perform initialisation with optional key extraction
 static TCP_CLIENT_T *tcp_client_init_with_key(const char *url, const char *endpoint, const char *method, const char *json_body, HTTP_REQUEST_TYPE request_type, http_callback_t callback, void *arg, const char **keys, size_t keys_count) {
@@ -349,11 +324,11 @@ void http_request(const char *url, const char *endpoint, const char *method, con
     // If API_IP is defined, use it directly and skip DNS resolution
     if (strlen(API_IP) > 0) {
         cyw43_arch_lwip_begin();
-        ipaddr_aton(API_IP, &state->remote_addr);
+        bool valid_ip = ipaddr_aton(API_IP, &state->remote_addr);
         cyw43_arch_lwip_end();
         
         DEBUG_PRINTF("Using pre-resolved API_IP: %s\n", API_IP);
-        if (!tcp_client_open(state)) {
+        if (!valid_ip || !tcp_client_open(state)) {
             tcp_result(state, -1);
             return;
         }
@@ -361,6 +336,7 @@ void http_request(const char *url, const char *endpoint, const char *method, con
     }
 #endif
 
+#if LWIP_DNS
     // Otherwise, perform DNS resolution
     cyw43_arch_lwip_begin();
     int err = dns_gethostbyname(url, &state->remote_addr, tcp_dns_found, state);
@@ -375,4 +351,7 @@ void http_request(const char *url, const char *endpoint, const char *method, con
         DEBUG_PRINTF("dns request failed\n");
         tcp_result(state, -1);
     }
+#else
+    tcp_result(state, -1);
+#endif
 }

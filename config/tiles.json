@@ -22,7 +22,9 @@
                 "json_body": "{\"hosts\":\"office,bedroom,kitchen,livingroom\",\"code\":\"schedule\",\"value\":\"%s\"}",
                 "schedules": [
                     "default",
-                    "study"
+                    "kitchen",
+                    "livingroom",
+                    "office"
                 ]
             },
             "schedule_status_request": {
@@ -95,7 +97,9 @@
                 "json_body": "{\"hosts\":\"office,bedroom,kitchen,livingroom\",\"code\":\"schedule\",\"value\":\"%s\"}",
                 "schedules": [
                     "default",
-                    "study"
+                    "kitchen",
+                    "livingroom",
+                    "office"
                 ]
             },
             "schedule_status_request": {

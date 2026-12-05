@@ -52,7 +52,10 @@ static bool format_boost_value(const char *boost_value, char *buffer, size_t buf
 }
 
 void draw_status_bar(pimoroni::Badger2040W &badger, const char *title, bool sleeping) {
-    datetime_t datetime;
+    datetime_t datetime = {};
+    const bool connected = wifi_up();
+    const bool show_brand = !connected && !title;
+    const float text_scale = 2.0f;
     float voltage;
     char powerPercent = 0;
     char percentStr[5] = {0};
@@ -73,31 +76,32 @@ void draw_status_bar(pimoroni::Badger2040W &badger, const char *title, bool slee
         sprintf(percentStr, "%d%%", powerPercent);
     }
 
+    if (!connected) wifi_image = (uint8_t *)image_icon_wifi_off;
     if (sleeping) {
         wifi_image = (uint8_t *)image_status_sleeping;
     }
     
     if (title) {
         snprintf(clock_str, sizeof(clock_str), "%s", title);
+    } else if (!connected) {
+        snprintf(clock_str, sizeof(clock_str), "RADIANT BADGER");
+    } else if (rtc_get_datetime(&datetime)) {
+        snprintf(clock_str, sizeof(clock_str), "%02d:%02d", datetime.hour, datetime.min);
     } else {
-        if(!wifi_up()) {
-            wifi_image = (uint8_t *)image_icon_wifi_off;
-        }
-        rtc_get_datetime(&datetime);
-        snprintf(clock_str, sizeof(clock_str), "%02d:%02d\n", datetime.hour, datetime.min);
+        snprintf(clock_str, sizeof(clock_str), "--:--");
     }
-    clock_x_offset = badger.graphics->measure_text(clock_str, 2.0f) / 2;
+    clock_x_offset = badger.graphics->measure_text(clock_str, text_scale) / 2;
 
     badger.graphics->set_pen(0);
     badger.graphics->rectangle(Rect(0, 0, WIDTH, 20));
 
     badger.graphics->set_pen(15);
-    badger.graphics->text(clock_str, Point(WIDTH / 2 - clock_x_offset, 3), WIDTH, 2.0f);
+    badger.graphics->text(clock_str, Point(WIDTH / 2 - clock_x_offset, 3), WIDTH, text_scale);
 
-    if (heading_icon) {
+    if (heading_icon && !show_brand) {
         badger.graphics->text(tiles_get_heading()->heading, Point(image_status_size + x_pad * 2, 3), WIDTH, 2.0f);
         badger.image(heading_icon, Rect(x_pad, 2, image_status_size, image_status_size));
-    } else if (!title) {
+    } else if (!title && !show_brand) {
         badger.graphics->text("radiantBadger", Point(x_pad, 6), WIDTH, 1.0f);
     }
     badger.image(battery_image, Rect(WIDTH - status_x_offset - (image_status_size + x_pad), 2, image_status_size, image_status_size));
@@ -333,13 +337,6 @@ void draw_tile_detail(pimoroni::Badger2040W &badger, TILE *tile) {
     badger.graphics->rectangle(Rect(refresh_rect.x - 1, refresh_rect.y - 1, refresh_rect.w + 12, refresh_rect.h + 2));
     badger.image(refresh_indicator, refresh_rect);
 
-    // const char* labels_vert[] = {"BACK", "REFRESH"};
-    // for (int i = 0; i < 2; ++i) {
-    //     auto t = labels_vert[i];
-    //     int32_t text_size = badger.graphics->measure_text(t, 1.5f);
-    //     int32_t text_x_offset = (tile_pad_x - text_size) / 2;
-    //     badger.graphics->text(t, Point((tile_pad_x * 3) - 16, tile_pad_y + text_x_offset + (HEIGHT / 2 * i)), label_width, 1.5f, 270);
-    // }
     badger.graphics->set_font("bitmap8");
 }
 

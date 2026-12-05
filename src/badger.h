@@ -9,3 +9,4 @@
 #define WIFI_CONNECT_ATTEMPTS 3
 
 bool wifi_up();
+bool wifi_connection_failed();

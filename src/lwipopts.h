@@ -1,6 +1,8 @@
 #ifndef _LWIPOPTS_EXAMPLE_COMMONH_H
 #define _LWIPOPTS_EXAMPLE_COMMONH_H
 
+#include "startup_config.h"
+
 // Common settings used in most of the pico_w examples
 // (see https://www.nongnu.org/lwip/2_1_x/group__lwip__opts.html for details)
 
@@ -41,11 +43,11 @@
 #define LINK_STATS 1
 // #define ETH_PAD_SIZE                2
 #define LWIP_CHKSUM_ALGORITHM 3
-#define LWIP_DHCP 1
+#define LWIP_DHCP (!WIFI_USE_STATIC_IP)
 #define LWIP_IPV4 1
 #define LWIP_TCP 1
 #define LWIP_UDP 1
-#define LWIP_DNS 1
+#define LWIP_DNS (!WIFI_DISABLE_DNS)
 #define LWIP_TCP_KEEPALIVE 1
 #define LWIP_NETIF_TX_SINGLE_PBUF 1
 #define DHCP_DOES_ARP_CHECK 0
